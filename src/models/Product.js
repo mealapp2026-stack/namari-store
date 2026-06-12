@@ -16,6 +16,7 @@ const productSchema = new mongoose.Schema(
     category: { type: String, required: true, trim: true },
     brand: { type: String, trim: true, default: "" },
     image: { type: String, required: true },
+    imagePublicId: { type: String, default: "" },
     images: [{ type: String }],
     specifications: [specificationSchema],
     stockStatus: {

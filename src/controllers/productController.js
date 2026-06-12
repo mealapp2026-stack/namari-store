@@ -1,8 +1,9 @@
-import fs from "fs/promises";
-import path from "path";
 import asyncHandler from "express-async-handler";
 import { validationResult } from "express-validator";
-import { uploadDirectory } from "../config/paths.js";
+import {
+  deleteCloudinaryImage,
+  uploadProductImage,
+} from "../config/cloudinary.js";
 import Product from "../models/Product.js";
 
 const parseSpecifications = (value) => {
@@ -16,16 +17,12 @@ const parseSpecifications = (value) => {
   }
 };
 
-const imageUrl = (req) =>
-  req.file ? `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}` : null;
-
-const deleteLocalImage = async (url) => {
-  if (!url?.includes("/uploads/")) return;
-  const filename = url.split("/uploads/").pop();
+const safelyDeleteCloudinaryImage = async (publicId) => {
+  if (!publicId) return;
   try {
-    await fs.unlink(path.resolve(uploadDirectory, filename));
+    await deleteCloudinaryImage(publicId);
   } catch (error) {
-    if (error.code !== "ENOENT") console.error("Image cleanup failed:", error.message);
+    console.error("Cloudinary image cleanup failed:", error.message);
   }
 };
 
@@ -111,19 +108,26 @@ export const getAdminProducts = asyncHandler(async (req, res) => {
 
 export const createProduct = asyncHandler(async (req, res) => {
   if (validate(req, res)) return;
-  const uploadedImage = imageUrl(req);
-  if (!uploadedImage && !req.body.image) {
+  if (!req.file && !req.body.image) {
     res.status(422);
     throw new Error("Product image is required");
   }
 
-  const product = await Product.create({
-    ...normalizedPayload(req),
-    image: uploadedImage || req.body.image,
-    images: uploadedImage ? [uploadedImage] : [req.body.image],
-    isActive: req.body.isActive === undefined ? true : String(req.body.isActive) === "true",
-  });
-  res.status(201).json(product);
+  const uploadedImage = req.file ? await uploadProductImage(req.file.buffer) : null;
+  try {
+    const image = uploadedImage?.url || req.body.image;
+    const product = await Product.create({
+      ...normalizedPayload(req),
+      image,
+      imagePublicId: uploadedImage?.publicId || "",
+      images: [image],
+      isActive: req.body.isActive === undefined ? true : String(req.body.isActive) === "true",
+    });
+    res.status(201).json(product);
+  } catch (error) {
+    await safelyDeleteCloudinaryImage(uploadedImage?.publicId);
+    throw error;
+  }
 });
 
 export const updateProduct = asyncHandler(async (req, res) => {
@@ -134,19 +138,26 @@ export const updateProduct = asyncHandler(async (req, res) => {
     throw new Error("Product not found");
   }
 
-  const uploadedImage = imageUrl(req);
+  const uploadedImage = req.file ? await uploadProductImage(req.file.buffer) : null;
   const oldImage = product.image;
+  const oldImagePublicId = product.imagePublicId;
   Object.assign(product, normalizedPayload(req));
   if (uploadedImage) {
-    product.image = uploadedImage;
-    product.images = [uploadedImage, ...product.images.filter((item) => item !== oldImage)];
+    product.image = uploadedImage.url;
+    product.imagePublicId = uploadedImage.publicId;
+    product.images = [uploadedImage.url, ...product.images.filter((item) => item !== oldImage)];
   } else if (req.body.image) {
     product.image = req.body.image;
   }
 
-  await product.save();
-  if (uploadedImage) await deleteLocalImage(oldImage);
-  res.json(product);
+  try {
+    await product.save();
+    if (uploadedImage) await safelyDeleteCloudinaryImage(oldImagePublicId);
+    res.json(product);
+  } catch (error) {
+    await safelyDeleteCloudinaryImage(uploadedImage?.publicId);
+    throw error;
+  }
 });
 
 export const deleteProduct = asyncHandler(async (req, res) => {
@@ -156,7 +167,7 @@ export const deleteProduct = asyncHandler(async (req, res) => {
     throw new Error("Product not found");
   }
   await product.deleteOne();
-  await Promise.all(product.images.map(deleteLocalImage));
+  await safelyDeleteCloudinaryImage(product.imagePublicId);
   res.json({ message: "Product deleted" });
 });
 
