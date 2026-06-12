@@ -1,8 +1,9 @@
 import path from "path";
 import multer from "multer";
+import { uploadDirectory } from "../config/paths.js";
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, callback) => callback(null, "uploads/"),
+  destination: (_req, _file, callback) => callback(null, uploadDirectory),
   filename: (_req, file, callback) => {
     const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
     callback(null, `${uniqueName}${path.extname(file.originalname).toLowerCase()}`);

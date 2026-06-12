@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import asyncHandler from "express-async-handler";
 import { validationResult } from "express-validator";
+import { uploadDirectory } from "../config/paths.js";
 import Product from "../models/Product.js";
 
 const parseSpecifications = (value) => {
@@ -22,7 +23,7 @@ const deleteLocalImage = async (url) => {
   if (!url?.includes("/uploads/")) return;
   const filename = url.split("/uploads/").pop();
   try {
-    await fs.unlink(path.resolve("uploads", filename));
+    await fs.unlink(path.resolve(uploadDirectory, filename));
   } catch (error) {
     if (error.code !== "ENOENT") console.error("Image cleanup failed:", error.message);
   }
